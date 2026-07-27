@@ -2,8 +2,9 @@
 
 ## Descrizione
 
-Applicazione web interattiva realizzata per simulare una tombola digitale.
-Il progetto è stato sviluppato per attività di gruppo ed eventi educativi.
+Tabellone digitale sviluppato per supportare lo svolgimento di una tombola durante eventi e attività di gruppo.
+
+L'applicazione permette di gestire l'estrazione dei numeri tramite un'interfaccia grafica interattiva, sostituendo il classico tabellone cartaceo.
 
 ## Tecnologie utilizzate
 
@@ -14,14 +15,18 @@ Il progetto è stato sviluppato per attività di gruppo ed eventi educativi.
 ## Funzionalità
 
 - Estrazione casuale dei numeri
-- Gestione delle cartelle
-- Interfaccia grafica interattiva
-- Animazioni
-- Gestione del gioco in tempo reale
+- Visualizzazione del numero estratto sul tabellone
+- Evidenziazione dei numeri già usciti
+- Interfaccia grafica ottimizzata per proiezione su schermo
+- Animazioni e gestione dinamica degli elementi
 
-## Video dimostrativo
+## Utilizzo
 
-Inserire link al video
+Il progetto è stato realizzato per essere utilizzato durante attività ed eventi con gruppi di persone.
+
+## Demo
+
+Inserire link al video dimostrativo
 
 ## Autore
 
