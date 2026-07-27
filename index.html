@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <title>Tombola di Natale – Oratorio</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="modeSelect">
+  <h1>🎄 TOMBOLA DI NATALE 🎄</h1>
+  <button onclick="setMode('controller')">🎲 COMPUTER ESTRAZIONE</button>
+  <button onclick="setMode('projector')">📽️ COMPUTER PROIETTORE</button>
+</div>
+
+<div id="controller" class="hidden">
+  <h1>ESTRAZIONE</h1>
+  <button id="drawBtn">🎲 ESTRAI NUMERO</button>
+  <button id="resetBtn">🔄 RESET PARTITA</button>
+
+  <div id="lastExtracted">--</div>
+
+  <div class="prizes">
+    <button onclick="announce('AMBO')">AMBO</button>
+    <button onclick="announce('TERNA')">TERNA</button>
+    <button onclick="announce('QUATERNA')">QUATERNA</button>
+    <button onclick="announce('CINQUINA')">CINQUINA</button>
+    <button class="tombola" onclick="announce('TOMBOLA')">🏆 TOMBOLA</button>
+  </div>
+</div>
+
+<div id="projector" class="hidden">
+  <div id="fullscreenNumber"></div>
+  <div id="announcement"></div>
+  <div id="board"></div>
+  <div class="snow"></div>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>

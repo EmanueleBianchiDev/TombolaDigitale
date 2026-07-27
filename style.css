@@ -1,0 +1,108 @@
+body{
+  margin:0;
+  background:#04111f;
+  color:white;
+  font-family:"Arial Black", sans-serif;
+  text-align:center;
+  overflow:hidden;
+}
+
+button{
+  padding:16px 32px;
+  font-size:22px;
+  border-radius:14px;
+  border:none;
+  cursor:pointer;
+  margin:8px;
+  background:#c1121f;
+  color:white;
+}
+
+button.tombola{
+  background:gold;
+  color:black;
+  font-size:26px;
+}
+
+.hidden{ display:none; }
+
+#lastExtracted{
+  font-size:130px;
+  color:gold;
+  margin:20px;
+}
+
+/* TABELLONE */
+#board{
+  display:grid;
+  grid-template-columns:repeat(10,1fr);
+  gap:12px;
+  max-width:1400px;
+  margin:20px auto;
+}
+
+.cell{
+  background:#2b2b2b;
+  border-radius:14px;
+  padding:24px;
+  font-size:32px;
+}
+
+.cell.estratto{
+  background:gold;
+  color:black;
+  box-shadow:0 0 20px gold;
+}
+
+/* NUMERO A SCHERMO INTERO */
+#fullscreenNumber{
+  position:fixed;
+  inset:0;
+  background:black;
+  color:gold;
+  font-size:32vw;
+  display:none;
+  align-items:center;
+  justify-content:center;
+  z-index:50;
+}
+
+#fullscreenNumber.show{
+  display:flex;
+  animation:zoomOut 2.2s forwards;
+}
+
+@keyframes zoomOut{
+  0%{transform:scale(1)}
+  70%{transform:scale(0.4)}
+  100%{transform:scale(0)}
+}
+
+/* ANNUNCI */
+#announcement{
+  font-size:140px;
+  color:red;
+  display:none;
+  animation:pulse 1.5s infinite;
+  z-index:40;
+}
+
+@keyframes pulse{
+  0%,100%{transform:scale(1)}
+  50%{transform:scale(1.1)}
+}
+
+/* NEVE NATALIZIA */
+.snow::before{
+  content:"❄ ❄ ❄ ❄ ❄ ❄ ❄ ❄ ❄ ❄";
+  position:fixed;
+  top:-60px;
+  width:100%;
+  font-size:42px;
+  animation:snow 12s linear infinite;
+  opacity:0.7;
+}
+
+@keyframes snow{
+  to{ transform:translateY(120vh); }
+}
