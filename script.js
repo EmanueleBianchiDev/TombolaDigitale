@@ -1,81 +1,690 @@
-const channel = new BroadcastChannel("tombola_channel");
+"use strict";
 
-let pool = [];
-let mode = null;
+/* Tombola Digitale
+   Modalità: tutto in uno, estrazione e proiettore.
+   Estrazione e proiettore si sincronizzano tra finestre dello stesso
+   browser tramite BroadcastChannel (con localStorage come riserva). */
 
-function setMode(m){
-  mode = m;
-  document.getElementById("modeSelect").classList.add("hidden");
-  document.getElementById(m).classList.remove("hidden");
+const STORAGE_KEY = "tombola-digitale-v2";
+const CHANNEL_NAME = "tombola_channel";
+const THEMES = ["natale", "notte", "classica"];
+const THEME_LABELS = { natale: "Natale", notte: "Notte", classica: "Classica" };
+const PLAYLISTS = {
+  festa: {
+    id: "37i9dQZF1DWSWLO5zZahGQ",
+    description: "Canzoni di Natale di Spotify: Mariah Carey, Wham!, Michael Bublé, Il Volo e le hit delle feste. Premi play e lascia suonare durante la partita.",
+  },
+  classici: {
+    id: "37i9dQZF1DX0Yxoavh5qJV",
+    description: "Christmas Hits di Spotify: le più grandi canzoni di Natale di sempre, dai classici intramontabili alle hit moderne.",
+  },
+  jazz: {
+    id: "37i9dQZF1DX5D4gDh3HAsM",
+    description: "Christmas Jazz di Spotify: versioni jazz eleganti, perfette come sottofondo mentre si annunciano i numeri.",
+  },
+};
+const sourceId = Math.random().toString(36).slice(2);
 
-  if(m === "controller") initController();
-  if(m === "projector") initProjector();
+const $ = (id) => document.getElementById(id);
+const els = {
+  ball: $("ball"),
+  currentNumber: $("currentNumber"),
+  ballCaption: $("ballCaption"),
+  drawBtn: $("drawBtn"),
+  undoBtn: $("undoBtn"),
+  autoBtn: $("autoBtn"),
+  autoInterval: $("autoInterval"),
+  statDrawn: $("statDrawn"),
+  statLeft: $("statLeft"),
+  statPercent: $("statPercent"),
+  progressFill: $("progressFill"),
+  historyChips: $("historyChips"),
+  prizeGrid: $("prizeGrid"),
+  verifyInput: $("verifyInput"),
+  verifyBtn: $("verifyBtn"),
+  verifyResult: $("verifyResult"),
+  resetBtn: $("resetBtn"),
+  board: $("board"),
+  boardStatus: $("boardStatus"),
+  numberOverlay: $("numberOverlay"),
+  overlayNumber: $("overlayNumber"),
+  announcementOverlay: $("announcementOverlay"),
+  announcementText: $("announcementText"),
+  closeAnnouncementBtn: $("closeAnnouncementBtn"),
+  confirmModal: $("confirmModal"),
+  cancelResetBtn: $("cancelResetBtn"),
+  confirmResetBtn: $("confirmResetBtn"),
+  toast: $("toast"),
+  liveRegion: $("liveRegion"),
+  musicBtn: $("musicBtn"),
+  musicBlock: $("musicBlock"),
+  spotifyFrame: $("spotifyFrame"),
+  spotifyOpenLink: $("spotifyOpenLink"),
+  playlistDescription: $("playlistDescription"),
+  customPlaylistInput: $("customPlaylistInput"),
+  connectPlaylistBtn: $("connectPlaylistBtn"),
+  voiceBtn: $("voiceBtn"),
+  themeBtn: $("themeBtn"),
+  fullscreenBtn: $("fullscreenBtn"),
+  openProjectorBtn: $("openProjectorBtn"),
+};
+
+const defaults = { drawn: [], won: {}, theme: "natale", voice: false, playlistId: PLAYLISTS.festa.id, playlistKey: "festa" };
+let state = loadState();
+let mode = "solo";
+let rolling = false;
+let autoTimer = null;
+let toastTimer = null;
+let announcementTimer = null;
+let numberOverlayTimer = null;
+let checkedCellTimer = null;
+const cells = [];
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function sanitize(raw) {
+  const clean = { ...defaults, ...(raw && typeof raw === "object" ? raw : {}) };
+  clean.drawn = Array.isArray(clean.drawn)
+    ? [...new Set(clean.drawn.filter((n) => Number.isInteger(n) && n >= 1 && n <= 90))]
+    : [];
+  clean.won = clean.won && typeof clean.won === "object" ? clean.won : {};
+  if (!THEMES.includes(clean.theme)) clean.theme = "natale";
+  clean.voice = clean.voice === true;
+  if (!/^[A-Za-z0-9]{10,}$/.test(clean.playlistId || "")) clean.playlistId = PLAYLISTS.festa.id;
+  if (!PLAYLISTS[clean.playlistKey] && clean.playlistKey !== "custom") clean.playlistKey = "festa";
+  return clean;
 }
 
-/* COMPUTER ESTRAZIONE */
-function initController(){
-  pool = Array.from({length:90}, (_,i)=>i+1);
+function loadState() {
+  try {
+    if (window.hatchWidget && typeof window.hatchWidget.getState === "function") {
+      return sanitize(window.hatchWidget.getState({ ...defaults }));
+    }
+  } catch (_) { /* anteprima senza bridge: si continua in memoria */ }
+  try {
+    return sanitize(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"));
+  } catch (_) {
+    return sanitize(null);
+  }
+}
 
-  drawBtn.onclick = () => {
-    if(!pool.length) {
-      alert("Numeri terminati!");
+function saveState() {
+  try {
+    if (window.hatchWidget && typeof window.hatchWidget.setState === "function") {
+      window.hatchWidget.setState({ ...state, drawn: [...state.drawn], won: { ...state.won } });
       return;
     }
-    const i = Math.floor(Math.random()*pool.length);
-    const n = pool.splice(i,1)[0];
-    lastExtracted.textContent = n;
-    channel.postMessage({ type:"number", value:n });
-  };
+  } catch (_) { /* si prova comunque con localStorage */ }
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) { /* storage non disponibile */ }
+}
 
-  resetBtn.onclick = () => {
-    pool = Array.from({length:90}, (_,i)=>i+1);
-    lastExtracted.textContent = "--";
-    channel.postMessage({ type:"reset" });
+/* ---------- Sincronizzazione tra finestre ---------- */
+let channel = null;
+try { channel = new BroadcastChannel(CHANNEL_NAME); } catch (_) { channel = null; }
+
+function broadcast(type, extra = {}) {
+  if (!channel) return;
+  try {
+    channel.postMessage({
+      type,
+      sourceId,
+      drawn: [...state.drawn],
+      won: { ...state.won },
+      ...extra,
+    });
+  } catch (_) { /* canale non disponibile */ }
+}
+
+function applyRemote(drawn, won, type, extra = {}) {
+  state.drawn = sanitize({ drawn }).drawn;
+  state.won = won && typeof won === "object" ? won : {};
+  saveState();
+  render();
+
+  if (type === "draw" && extra.number) {
+    if (mode === "projector") showNumberOverlay(extra.number);
+    speak(`Numero ${extra.number}`);
+  }
+  if (type === "announce" && extra.prize) {
+    showAnnouncement(extra.prize);
+    speak(extra.prize === "TOMBOLA" ? "Tombola!" : `È uscito ${extra.prize.toLowerCase()}`);
+  }
+  if (type === "reset") {
+    stopAuto();
+    hideAnnouncement();
+    showToast("Nuova partita iniziata");
+  }
+}
+
+if (channel) {
+  channel.onmessage = (event) => {
+    const msg = event.data || {};
+    if (msg.sourceId === sourceId) return;
+    applyRemote(msg.drawn, msg.won, msg.type, msg);
   };
 }
 
-/* ANNUNCI MANUALI */
-function announce(text){
-  channel.postMessage({ type:"announce", value:text });
+window.addEventListener("storage", (event) => {
+  if (event.key !== STORAGE_KEY || !event.newValue) return;
+  try {
+    const remote = sanitize(JSON.parse(event.newValue));
+    if (JSON.stringify(remote.drawn) === JSON.stringify(state.drawn) &&
+        JSON.stringify(remote.won) === JSON.stringify(state.won)) return;
+    applyRemote(remote.drawn, remote.won, "sync");
+  } catch (_) { /* valore non valido */ }
+});
+
+window.addEventListener("hatch-widget-state", (event) => {
+  const remote = sanitize(event.detail && event.detail.state);
+  if (JSON.stringify(remote.drawn) === JSON.stringify(state.drawn) &&
+      JSON.stringify(remote.won) === JSON.stringify(state.won)) return;
+  state = remote;
+  applyPreferences();
+  renderMusic();
+  render();
+});
+
+/* ---------- Tabellone ---------- */
+function buildBoard() {
+  const fragment = document.createDocumentFragment();
+  for (let n = 1; n <= 90; n += 1) {
+    const cell = document.createElement("div");
+    cell.className = "cell";
+    cell.textContent = n;
+    cell.setAttribute("aria-label", `Numero ${n}`);
+    cells[n] = cell;
+    fragment.appendChild(cell);
+  }
+  els.board.appendChild(fragment);
 }
 
-/* COMPUTER PROIETTORE */
-function initProjector(){
-  const board = document.getElementById("board");
+function remainingNumbers() {
+  const drawnSet = new Set(state.drawn);
+  return Array.from({ length: 90 }, (_, i) => i + 1).filter((n) => !drawnSet.has(n));
+}
 
-  for(let i=1;i<=90;i++){
-    const d = document.createElement("div");
-    d.className = "cell";
-    d.id = "n"+i;
-    d.textContent = i;
-    board.appendChild(d);
+function render() {
+  const drawn = state.drawn;
+  const last = drawn[drawn.length - 1];
+  const drawnSet = new Set(drawn);
+
+  for (let n = 1; n <= 90; n += 1) {
+    cells[n].classList.toggle("is-drawn", drawnSet.has(n));
+    cells[n].classList.toggle("is-latest", n === last);
+    cells[n].setAttribute("aria-label", `Numero ${n}${drawnSet.has(n) ? ", estratto" : ""}`);
   }
 
-  channel.onmessage = e => {
-    const msg = e.data;
+  if (!rolling) {
+    els.currentNumber.textContent = last || "—";
+    els.ballCaption.textContent = last
+      ? `Estrazione ${drawn.length} di 90 · ne restano ${90 - drawn.length}`
+      : "Nessun numero estratto";
+  }
 
-    if(msg.type === "number"){
-      fullscreenNumber.textContent = msg.value;
-      fullscreenNumber.classList.add("show");
+  els.statDrawn.textContent = drawn.length;
+  els.statLeft.textContent = 90 - drawn.length;
+  els.statPercent.textContent = `${Math.round((drawn.length / 90) * 100)}%`;
+  els.progressFill.style.width = `${(drawn.length / 90) * 100}%`;
 
-      setTimeout(()=>{
-        fullscreenNumber.classList.remove("show");
-        document.getElementById("n"+msg.value)
-                .classList.add("estratto");
-      },2200);
-    }
+  els.historyChips.innerHTML = "";
+  if (!drawn.length) {
+    const empty = document.createElement("span");
+    empty.className = "empty-history";
+    empty.textContent = "Qui compariranno le estrazioni";
+    els.historyChips.appendChild(empty);
+  } else {
+    [...drawn].reverse().slice(0, 12).forEach((n) => {
+      const chip = document.createElement("span");
+      chip.className = "history-chip";
+      chip.textContent = n;
+      els.historyChips.appendChild(chip);
+    });
+  }
 
-    if(msg.type === "announce"){
-      announcement.textContent = msg.value;
-      announcement.style.display = "block";
-      setTimeout(()=>{
-        announcement.style.display = "none";
-      },4000);
-    }
+  els.prizeGrid.querySelectorAll("[data-prize]").forEach((btn) => {
+    const won = Boolean(state.won[btn.dataset.prize]);
+    btn.classList.toggle("is-won", won);
+    btn.setAttribute("aria-pressed", String(won));
+    btn.title = won ? "Premio assegnato: tocca per annullare" : "Annuncia questo premio";
+  });
 
-    if(msg.type === "reset"){
-      document.querySelectorAll(".cell")
-        .forEach(c => c.classList.remove("estratto"));
-    }
-  };
+  const finished = drawn.length === 90;
+  els.drawBtn.disabled = rolling || finished;
+  els.drawBtn.querySelector("span").textContent = finished ? "Numeri terminati" : "Estrai numero";
+  els.undoBtn.disabled = rolling || !drawn.length;
+
+  const wonPrizes = Object.keys(state.won).filter((p) => state.won[p]);
+  els.boardStatus.textContent = !drawn.length
+    ? "La partita non è ancora iniziata."
+    : finished
+      ? "Tutti i 90 numeri sono stati estratti. Buona tombola!"
+      : `Ultimo numero: ${last}. Estratti ${drawn.length} su 90${wonPrizes.length ? ` · premi assegnati: ${wonPrizes.join(", ").toLowerCase()}` : ""}.`;
 }
+
+/* ---------- Estrazione ---------- */
+function drawNumber() {
+  if (rolling) return;
+  const remaining = remainingNumbers();
+  if (!remaining.length) {
+    showToast("I numeri sono terminati: inizia una nuova partita");
+    stopAuto();
+    return;
+  }
+
+  rolling = true;
+  render();
+  els.ball.classList.add("is-rolling");
+  els.ballCaption.textContent = "Estrazione in corso…";
+
+  const picked = remaining[Math.floor(Math.random() * remaining.length)];
+  const spin = window.setInterval(() => {
+    els.currentNumber.textContent = remaining[Math.floor(Math.random() * remaining.length)];
+  }, reducedMotion ? 90 : 55);
+
+  window.setTimeout(() => {
+    window.clearInterval(spin);
+    rolling = false;
+    els.ball.classList.remove("is-rolling");
+    state.drawn.push(picked);
+    saveState();
+    broadcast("draw", { number: picked });
+    render();
+
+    els.ball.classList.remove("is-pop");
+    void els.ball.offsetWidth;
+    els.ball.classList.add("is-pop");
+    els.liveRegion.textContent = `Numero estratto: ${picked}`;
+    speak(`Numero ${picked}`);
+
+    if (state.drawn.length === 90) {
+      stopAuto();
+      burstConfetti(160);
+      showToast("Ultimo numero estratto: partita completata");
+    }
+  }, reducedMotion ? 250 : 720);
+}
+
+function undoLast() {
+  if (rolling || !state.drawn.length) return;
+  const removed = state.drawn.pop();
+  saveState();
+  broadcast("undo", { number: removed });
+  render();
+  showToast(`Numero ${removed} annullato: è di nuovo in gioco`);
+  els.liveRegion.textContent = `Estrazione del numero ${removed} annullata`;
+}
+
+function startAuto() {
+  stopAuto();
+  const seconds = Number(els.autoInterval.value) || 8;
+  els.autoBtn.textContent = "Ferma";
+  els.autoBtn.setAttribute("aria-pressed", "true");
+  autoTimer = window.setInterval(drawNumber, seconds * 1000);
+  showToast(`Estrazione automatica ogni ${seconds} secondi`);
+}
+
+function stopAuto() {
+  if (autoTimer) window.clearInterval(autoTimer);
+  autoTimer = null;
+  els.autoBtn.textContent = "Avvia";
+  els.autoBtn.setAttribute("aria-pressed", "false");
+}
+
+/* ---------- Premi e annunci ---------- */
+function announcePrize(prize) {
+  if (state.won[prize]) {
+    delete state.won[prize];
+    saveState();
+    broadcast("prize-off", { prize });
+    render();
+    showToast(`${prize.charAt(0) + prize.slice(1).toLowerCase()} annullato: premio di nuovo disponibile`);
+    return;
+  }
+  state.won[prize] = true;
+  saveState();
+  broadcast("announce", { prize });
+  render();
+  showAnnouncement(prize);
+  speak(prize === "TOMBOLA" ? "Tombola!" : `È uscito ${prize.toLowerCase()}`);
+}
+
+function showAnnouncement(prize) {
+  els.announcementText.textContent = prize;
+  els.announcementOverlay.hidden = false;
+  burstConfetti(prize === "TOMBOLA" ? 240 : 130);
+  window.clearTimeout(announcementTimer);
+  announcementTimer = window.setTimeout(hideAnnouncement, 6000);
+  els.closeAnnouncementBtn.focus({ preventScroll: true });
+}
+
+function hideAnnouncement() {
+  els.announcementOverlay.hidden = true;
+  window.clearTimeout(announcementTimer);
+}
+
+function showNumberOverlay(number) {
+  els.overlayNumber.textContent = number;
+  els.numberOverlay.hidden = false;
+  window.clearTimeout(numberOverlayTimer);
+  numberOverlayTimer = window.setTimeout(() => { els.numberOverlay.hidden = true; }, 2200);
+}
+
+/* ---------- Verifica numero ---------- */
+function verifyNumber() {
+  const n = Number(els.verifyInput.value);
+  window.clearTimeout(checkedCellTimer);
+  cells.forEach((cell) => cell && cell.classList.remove("is-checked"));
+
+  if (!Number.isInteger(n) || n < 1 || n > 90) {
+    els.verifyResult.textContent = "Inserisci un numero da 1 a 90.";
+    els.verifyResult.className = "verify-result is-no";
+    return;
+  }
+
+  const position = state.drawn.indexOf(n);
+  if (position >= 0) {
+    els.verifyResult.textContent = `Sì: il ${n} è uscito come ${position + 1}ª estrazione.`;
+    els.verifyResult.className = "verify-result is-yes";
+  } else {
+    els.verifyResult.textContent = `No: il ${n} non è ancora uscito.`;
+    els.verifyResult.className = "verify-result is-no";
+  }
+
+  if (mode !== "controller") {
+    cells[n].classList.add("is-checked");
+    cells[n].scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
+    checkedCellTimer = window.setTimeout(() => cells[n].classList.remove("is-checked"), 2800);
+  }
+}
+
+/* ---------- Reset ---------- */
+function resetGame() {
+  state.drawn = [];
+  state.won = {};
+  stopAuto();
+  hideAnnouncement();
+  els.numberOverlay.hidden = true;
+  els.verifyResult.textContent = "";
+  els.verifyInput.value = "";
+  saveState();
+  broadcast("reset");
+  render();
+  showToast("Nuova partita pronta: in bocca al lupo!");
+  els.liveRegion.textContent = "Nuova partita iniziata";
+}
+
+/* ---------- Modalità, tema e preferenze ---------- */
+function setMode(nextMode) {
+  mode = ["solo", "controller", "projector"].includes(nextMode) ? nextMode : "solo";
+  document.body.dataset.mode = mode;
+  document.querySelectorAll("[data-mode-btn]").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.modeBtn === mode);
+  });
+  render();
+}
+
+function applyPreferences() {
+  document.body.dataset.theme = state.theme;
+  els.themeBtn.title = `Tema attuale: ${THEME_LABELS[state.theme]}. Tocca per cambiarlo`;
+  els.voiceBtn.setAttribute("aria-pressed", String(state.voice));
+}
+
+function showToast(message) {
+  els.toast.textContent = message;
+  els.toast.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => { els.toast.hidden = true; }, 3400);
+}
+
+/* ---------- Playlist di Natale e voce ---------- */
+function renderMusic() {
+  const embedUrl = `https://open.spotify.com/embed/playlist/${state.playlistId}?utm_source=generator&theme=0`;
+  if (els.spotifyFrame.src !== embedUrl) els.spotifyFrame.src = embedUrl;
+  els.spotifyOpenLink.href = `https://open.spotify.com/playlist/${state.playlistId}`;
+  document.querySelectorAll("[data-playlist]").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.playlist === state.playlistKey);
+  });
+  els.playlistDescription.textContent = state.playlistKey === "custom"
+    ? "La tua playlist Spotify è collegata. Premi play e lascia suonare durante la partita."
+    : PLAYLISTS[state.playlistKey].description;
+}
+
+function selectPlaylist(key) {
+  if (!PLAYLISTS[key]) return;
+  state.playlistKey = key;
+  state.playlistId = PLAYLISTS[key].id;
+  saveState();
+  renderMusic();
+  showToast("Playlist cambiata: premi play per ascoltarla");
+}
+
+function connectCustomPlaylist() {
+  const value = els.customPlaylistInput.value.trim();
+  const match = value.match(/playlist[/:]([A-Za-z0-9]{10,})/) || value.match(/^([A-Za-z0-9]{22})$/);
+  if (!match) {
+    showToast("Link non riconosciuto: incolla il link di una playlist Spotify");
+    return;
+  }
+  state.playlistId = match[1];
+  state.playlistKey = "custom";
+  els.customPlaylistInput.value = "";
+  saveState();
+  renderMusic();
+  showToast("Playlist collegata: premi play per ascoltarla");
+}
+
+function speak(text) {
+  if (!state.voice || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "it-IT";
+    utterance.rate = 0.95;
+    window.speechSynthesis.speak(utterance);
+  } catch (_) { /* voce non disponibile */ }
+}
+
+/* ---------- Neve e coriandoli ---------- */
+const snowCanvas = $("snow");
+const snowCtx = snowCanvas.getContext("2d");
+let flakes = [];
+
+function resizeSnow() {
+  snowCanvas.width = window.innerWidth;
+  snowCanvas.height = window.innerHeight;
+  const count = reducedMotion ? 0 : Math.min(110, Math.floor(window.innerWidth / 13));
+  flakes = Array.from({ length: count }, () => ({
+    x: Math.random() * snowCanvas.width,
+    y: Math.random() * snowCanvas.height,
+    r: 1 + Math.random() * 2.6,
+    speed: 0.35 + Math.random() * 1.05,
+    drift: Math.random() * Math.PI * 2,
+  }));
+}
+
+function animateSnow() {
+  snowCtx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
+  snowCtx.fillStyle = state.theme === "classica" ? "rgba(122, 84, 30, .30)" : "rgba(255,255,255,.82)";
+  flakes.forEach((flake) => {
+    flake.y += flake.speed;
+    flake.drift += 0.008;
+    flake.x += Math.sin(flake.drift) * 0.45;
+    if (flake.y > snowCanvas.height + 6) { flake.y = -6; flake.x = Math.random() * snowCanvas.width; }
+    snowCtx.beginPath();
+    snowCtx.arc(flake.x, flake.y, flake.r, 0, Math.PI * 2);
+    snowCtx.fill();
+  });
+  if (!reducedMotion) window.requestAnimationFrame(animateSnow);
+}
+
+const confettiCanvas = $("confetti");
+const confettiCtx = confettiCanvas.getContext("2d");
+let confettiPieces = [];
+let confettiRunning = false;
+
+function burstConfetti(count) {
+  if (reducedMotion) return;
+  confettiCanvas.width = window.innerWidth;
+  confettiCanvas.height = window.innerHeight;
+  const colors = ["#f4c95d", "#e63946", "#2fbf71", "#fff8e7", "#67e8f9"];
+  for (let i = 0; i < count; i += 1) {
+    confettiPieces.push({
+      x: window.innerWidth / 2 + (Math.random() - 0.5) * window.innerWidth * 0.55,
+      y: window.innerHeight * 0.32,
+      vx: (Math.random() - 0.5) * 13,
+      vy: -5 - Math.random() * 9,
+      size: 5 + Math.random() * 8,
+      rotation: Math.random() * Math.PI,
+      spin: (Math.random() - 0.5) * 0.32,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      life: 110 + Math.random() * 70,
+    });
+  }
+  if (!confettiRunning) {
+    confettiRunning = true;
+    window.requestAnimationFrame(animateConfetti);
+  }
+}
+
+function animateConfetti() {
+  confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+  confettiPieces = confettiPieces.filter((piece) => piece.life > 0 && piece.y < confettiCanvas.height + 30);
+  confettiPieces.forEach((piece) => {
+    piece.x += piece.vx;
+    piece.y += piece.vy;
+    piece.vy += 0.24;
+    piece.vx *= 0.99;
+    piece.rotation += piece.spin;
+    piece.life -= 1;
+    confettiCtx.save();
+    confettiCtx.translate(piece.x, piece.y);
+    confettiCtx.rotate(piece.rotation);
+    confettiCtx.fillStyle = piece.color;
+    confettiCtx.fillRect(-piece.size / 2, -piece.size / 4, piece.size, piece.size / 2);
+    confettiCtx.restore();
+  });
+  if (confettiPieces.length) {
+    window.requestAnimationFrame(animateConfetti);
+  } else {
+    confettiRunning = false;
+    confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+  }
+}
+
+/* ---------- Eventi ---------- */
+els.drawBtn.addEventListener("click", drawNumber);
+els.undoBtn.addEventListener("click", undoLast);
+els.autoBtn.addEventListener("click", () => (autoTimer ? stopAuto() : startAuto()));
+els.autoInterval.addEventListener("change", () => { if (autoTimer) startAuto(); });
+els.prizeGrid.addEventListener("click", (event) => {
+  const btn = event.target.closest("[data-prize]");
+  if (btn) announcePrize(btn.dataset.prize);
+});
+els.verifyBtn.addEventListener("click", verifyNumber);
+els.verifyInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") verifyNumber();
+});
+els.resetBtn.addEventListener("click", () => {
+  els.confirmModal.hidden = false;
+  els.confirmResetBtn.focus();
+});
+els.cancelResetBtn.addEventListener("click", () => { els.confirmModal.hidden = true; });
+els.confirmResetBtn.addEventListener("click", () => {
+  els.confirmModal.hidden = true;
+  resetGame();
+});
+els.confirmModal.addEventListener("click", (event) => {
+  if (event.target === els.confirmModal) els.confirmModal.hidden = true;
+});
+els.closeAnnouncementBtn.addEventListener("click", hideAnnouncement);
+els.announcementOverlay.addEventListener("click", (event) => {
+  if (event.target === els.announcementOverlay) hideAnnouncement();
+});
+
+document.querySelectorAll("[data-mode-btn]").forEach((btn) => {
+  btn.addEventListener("click", () => setMode(btn.dataset.modeBtn));
+});
+document.querySelector(".brand").addEventListener("click", (event) => {
+  event.preventDefault();
+  setMode("solo");
+});
+
+els.openProjectorBtn.addEventListener("click", () => {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set("mode", "projector");
+    const opened = window.open(url.toString(), "tombola-projector");
+    if (!opened) showToast("Il browser ha bloccato la nuova finestra: consenti i popup e riprova");
+    else showToast("Finestra proiettore aperta: trascinala sullo schermo da proiettare");
+  } catch (_) {
+    showToast("Nella versione pubblicata questo pulsante apre la finestra del proiettore");
+  }
+});
+
+els.musicBtn.addEventListener("click", () => {
+  if (mode === "projector") {
+    showToast("La musica si gestisce dalla finestra di estrazione, così sul proiettore resta solo il tabellone");
+    return;
+  }
+  els.musicBlock.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
+  els.musicBlock.classList.add("is-highlighted");
+  window.setTimeout(() => els.musicBlock.classList.remove("is-highlighted"), 1800);
+  showToast("Scegli la playlist e premi play su Spotify");
+});
+document.querySelectorAll("[data-playlist]").forEach((btn) => {
+  btn.addEventListener("click", () => selectPlaylist(btn.dataset.playlist));
+});
+els.connectPlaylistBtn.addEventListener("click", connectCustomPlaylist);
+els.customPlaylistInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") connectCustomPlaylist();
+});
+els.voiceBtn.addEventListener("click", () => {
+  state.voice = !state.voice;
+  saveState();
+  applyPreferences();
+  showToast(state.voice ? "Annuncio vocale attivo" : "Annuncio vocale disattivato");
+  if (state.voice) speak("Annuncio vocale attivo");
+});
+els.themeBtn.addEventListener("click", () => {
+  const next = THEMES[(THEMES.indexOf(state.theme) + 1) % THEMES.length];
+  state.theme = next;
+  saveState();
+  applyPreferences();
+  showToast(`Tema ${THEME_LABELS[next]}`);
+});
+els.fullscreenBtn.addEventListener("click", async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch (_) {
+    showToast("Schermo intero non disponibile in questa finestra");
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  const target = event.target;
+  if (target.closest("input, select, textarea")) return;
+  if (event.key === "Escape") {
+    hideAnnouncement();
+    els.confirmModal.hidden = true;
+    return;
+  }
+  if (event.code === "Space" && (target === document.body || target === els.drawBtn)) {
+    event.preventDefault();
+    if (!els.announcementOverlay.hidden) hideAnnouncement();
+    else if (mode !== "projector") drawNumber();
+  }
+  if ((event.key === "u" || event.key === "U") && mode !== "projector") undoLast();
+  if (event.key === "f" || event.key === "F") els.fullscreenBtn.click();
+});
+
+window.addEventListener("resize", resizeSnow);
+
+/* ---------- Avvio ---------- */
+buildBoard();
+applyPreferences();
+renderMusic();
+const requestedMode = new URLSearchParams(window.location.search).get("mode");
+setMode(requestedMode || "solo");
+resizeSnow();
+animateSnow();
+render();

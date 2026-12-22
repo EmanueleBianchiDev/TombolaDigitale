@@ -2,40 +2,220 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8">
-  <title>Tombola di Natale – Oratorio</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Tombola Digitale: tabellone moderno per estrazione e proiezione durante eventi e attività di gruppo.">
+  <meta name="theme-color" content="#071a12">
+  <title>Tombola Digitale — Oratorio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700;9..144,900&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-mode="solo" data-theme="natale">
+  <canvas id="snow" aria-hidden="true"></canvas>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <div class="glow glow-one" aria-hidden="true"></div>
+  <div class="glow glow-two" aria-hidden="true"></div>
 
-<div id="modeSelect">
-  <h1>🎄 TOMBOLA DI NATALE 🎄</h1>
-  <button onclick="setMode('controller')">🎲 COMPUTER ESTRAZIONE</button>
-  <button onclick="setMode('projector')">📽️ COMPUTER PROIETTORE</button>
-</div>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Tombola Digitale, torna alla modalità tutto in uno">
+      <span class="brand-ball" aria-hidden="true"><span>90</span></span>
+      <span class="brand-text">
+        <strong>Tombola Digitale</strong>
+        <small>Oratorio · edizione Natale</small>
+      </span>
+    </a>
 
-<div id="controller" class="hidden">
-  <h1>ESTRAZIONE</h1>
-  <button id="drawBtn">🎲 ESTRAI NUMERO</button>
-  <button id="resetBtn">🔄 RESET PARTITA</button>
+    <nav class="mode-switch" aria-label="Modalità di utilizzo">
+      <button type="button" data-mode-btn="solo" class="is-active">Tutto in uno</button>
+      <button type="button" data-mode-btn="controller">Estrazione</button>
+      <button type="button" data-mode-btn="projector">Proiettore</button>
+    </nav>
 
-  <div id="lastExtracted">--</div>
+    <div class="top-actions">
+      <button type="button" id="openProjectorBtn" class="icon-btn wide-btn" title="Apri una seconda finestra per il proiettore">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM12 16v3m-4 2h8M9 9.5 15 12l-6 2.5z"/></svg>
+        <span>Apri proiettore</span>
+      </button>
+      <button type="button" id="musicBtn" class="icon-btn" title="Playlist di Natale">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v11"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15" r="2.5"/></svg>
+      </button>
+      <button type="button" id="voiceBtn" class="icon-btn" aria-pressed="false" title="Annuncio vocale dei numeri">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zm-7 8a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <button type="button" id="themeBtn" class="icon-btn" title="Cambia tema">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z"/></svg>
+      </button>
+      <button type="button" id="fullscreenBtn" class="icon-btn" title="Schermo intero (F)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      </button>
+    </div>
+  </header>
 
-  <div class="prizes">
-    <button onclick="announce('AMBO')">AMBO</button>
-    <button onclick="announce('TERNA')">TERNA</button>
-    <button onclick="announce('QUATERNA')">QUATERNA</button>
-    <button onclick="announce('CINQUINA')">CINQUINA</button>
-    <button class="tombola" onclick="announce('TOMBOLA')">🏆 TOMBOLA</button>
+  <main class="layout">
+    <section class="panel control-panel" aria-labelledby="controlTitle">
+      <div class="panel-heading">
+        <p class="eyebrow"><span class="live-dot" aria-hidden="true"></span> Estrazione dal vivo</p>
+        <h1 id="controlTitle">Pronti a giocare?</h1>
+        <p class="subtitle">Estrai un numero, annuncia i premi e lascia che il tabellone faccia il resto.</p>
+      </div>
+
+      <div class="ball-stage">
+        <div class="ball-orbit" aria-hidden="true"></div>
+        <div id="ball" class="ball" aria-label="Ultimo numero estratto">
+          <span id="currentNumber">—</span>
+        </div>
+        <p id="ballCaption" class="ball-caption">Nessun numero estratto</p>
+      </div>
+
+      <button type="button" id="drawBtn" class="draw-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.4" class="fill"/><circle cx="15" cy="15" r="1.4" class="fill"/><circle cx="15" cy="9" r="1.4" class="fill"/><circle cx="9" cy="15" r="1.4" class="fill"/></svg>
+        <span>Estrai numero</span>
+        <kbd>Spazio</kbd>
+      </button>
+
+      <div class="secondary-actions">
+        <button type="button" id="undoBtn" class="ghost-btn" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h9a6 6 0 0 1 0 12h-3"/></svg>
+          Annulla ultimo
+        </button>
+        <div class="auto-draw">
+          <label for="autoInterval">Auto</label>
+          <select id="autoInterval" aria-label="Intervallo estrazione automatica">
+            <option value="5">5s</option>
+            <option value="8" selected>8s</option>
+            <option value="12">12s</option>
+            <option value="20">20s</option>
+          </select>
+          <button type="button" id="autoBtn" class="ghost-btn" aria-pressed="false">Avvia</button>
+        </div>
+      </div>
+
+      <div class="stats" aria-label="Statistiche della partita">
+        <div><strong id="statDrawn">0</strong><span>estratti</span></div>
+        <div><strong id="statLeft">90</strong><span>rimasti</span></div>
+        <div><strong id="statPercent">0%</strong><span>partita</span></div>
+      </div>
+      <div class="progress" aria-hidden="true"><span id="progressFill"></span></div>
+
+      <div class="history-block">
+        <div class="mini-heading">
+          <h2>Ultimi numeri</h2>
+          <span>dal più recente</span>
+        </div>
+        <div id="historyChips" class="history-chips">
+          <span class="empty-history">Qui compariranno le estrazioni</span>
+        </div>
+      </div>
+
+    </section>
+
+    <aside class="panel side-panel" aria-label="Musica, premi e controlli">
+      <div class="music-block" id="musicBlock">
+        <div class="mini-heading">
+          <h2>Musica di Natale</h2>
+          <a id="spotifyOpenLink" href="https://open.spotify.com/playlist/37i9dQZF1DWSWLO5zZahGQ" target="_blank" rel="noopener">Apri in Spotify</a>
+        </div>
+        <div class="playlist-switch" role="group" aria-label="Scegli la playlist di Natale">
+          <button type="button" data-playlist="festa" class="is-active">Festa</button>
+          <button type="button" data-playlist="classici">Classici</button>
+          <button type="button" data-playlist="jazz">Jazz</button>
+        </div>
+        <iframe
+          id="spotifyFrame"
+          title="Playlist di Natale su Spotify"
+          src="https://open.spotify.com/embed/playlist/37i9dQZF1DWSWLO5zZahGQ?utm_source=generator&amp;theme=0"
+          width="100%"
+          height="84"
+          frameborder="0"
+          allowfullscreen
+          allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+          loading="lazy"></iframe>
+        <p id="playlistDescription" class="playlist-description">Canzoni di Natale di Spotify: Mariah Carey, Wham!, Michael Bublé, Il Volo e le hit delle feste. Premi play e lascia suonare durante la partita.</p>
+        <div class="custom-playlist-row">
+          <input id="customPlaylistInput" type="text" placeholder="Oppure incolla il link di una tua playlist Spotify" aria-label="Link di una playlist Spotify personalizzata">
+          <button type="button" id="connectPlaylistBtn" class="ghost-btn">Collega</button>
+        </div>
+      </div>
+
+      <div class="prizes-block">
+        <div class="mini-heading">
+          <h2>Premi</h2>
+          <span>tocca per annunciare</span>
+        </div>
+        <div id="prizeGrid" class="prize-grid">
+          <button type="button" data-prize="AMBO">Ambo</button>
+          <button type="button" data-prize="TERNA">Terna</button>
+          <button type="button" data-prize="QUATERNA">Quaterna</button>
+          <button type="button" data-prize="CINQUINA">Cinquina</button>
+          <button type="button" data-prize="TOMBOLA" class="prize-tombola">Tombola</button>
+        </div>
+      </div>
+
+      <div class="verify-block">
+        <div class="mini-heading">
+          <h2>Verifica un numero</h2>
+          <span>controllo cartelle</span>
+        </div>
+        <div class="verify-row">
+          <input id="verifyInput" type="number" min="1" max="90" inputmode="numeric" placeholder="1–90" aria-label="Numero da verificare">
+          <button type="button" id="verifyBtn" class="ghost-btn">Verifica</button>
+        </div>
+        <p id="verifyResult" class="verify-result" role="status"></p>
+      </div>
+
+      <button type="button" id="resetBtn" class="reset-btn">Nuova partita</button>
+      <p class="sync-note">Estrazione e proiettore si sincronizzano tra finestre dello stesso browser. La partita resta salvata anche se ricarichi la pagina.</p>
+    </aside>
+
+    <section class="panel board-panel" aria-labelledby="boardTitle">
+      <div class="board-heading">
+        <div>
+          <p class="eyebrow">Tabellone</p>
+          <h2 id="boardTitle">Numeri da 1 a 90</h2>
+        </div>
+        <div class="legend" aria-label="Legenda">
+          <span><i class="legend-dot waiting"></i> In attesa</span>
+          <span><i class="legend-dot drawn"></i> Estratto</span>
+          <span><i class="legend-dot latest"></i> Ultimo</span>
+        </div>
+      </div>
+
+      <div id="board" class="board" aria-label="Tabellone dei 90 numeri"></div>
+
+      <footer class="board-footer">
+        <p id="boardStatus">La partita non è ancora iniziata.</p>
+        <p class="shortcuts">Scorciatoie: <kbd>Spazio</kbd> estrai · <kbd>U</kbd> annulla · <kbd>F</kbd> schermo intero</p>
+      </footer>
+    </section>
+  </main>
+
+  <div id="numberOverlay" class="overlay number-overlay" hidden aria-hidden="true">
+    <p>Numero estratto</p>
+    <strong id="overlayNumber">—</strong>
   </div>
-</div>
 
-<div id="projector" class="hidden">
-  <div id="fullscreenNumber"></div>
-  <div id="announcement"></div>
-  <div id="board"></div>
-  <div class="snow"></div>
-</div>
+  <div id="announcementOverlay" class="overlay announcement-overlay" hidden role="alertdialog" aria-labelledby="announcementText">
+    <p class="announcement-kicker">Abbiamo un vincitore</p>
+    <strong id="announcementText">TOMBOLA</strong>
+    <p class="announcement-sub">Congratulazioni!</p>
+    <button type="button" id="closeAnnouncementBtn" class="overlay-close">Continua la partita</button>
+  </div>
 
-<script src="script.js"></script>
+  <div id="confirmModal" class="modal" hidden role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+    <div class="modal-card">
+      <h2 id="confirmTitle">Iniziare una nuova partita?</h2>
+      <p id="confirmText">Tutti i numeri estratti e i premi assegnati verranno azzerati.</p>
+      <div class="modal-actions">
+        <button type="button" id="cancelResetBtn" class="ghost-btn">Annulla</button>
+        <button type="button" id="confirmResetBtn" class="danger-btn">Sì, ricomincia</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <p id="liveRegion" class="sr-only" aria-live="polite"></p>
+
+  <script src="script.js"></script>
 </body>
 </html>
