@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700;9..144,900&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261222">
+  <link rel="stylesheet" href="style.css?v=20261230">
 </head>
 <body data-mode="solo" data-theme="natale">
   <canvas id="snow" aria-hidden="true"></canvas>
@@ -33,6 +33,10 @@
     </nav>
 
     <div class="top-actions">
+      <button type="button" id="connectBtn" class="icon-btn wide-btn" title="Collega estrazione, controllo e proiettore con un codice partita">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="m8.6 10.6 6.8-3.2M8.6 13.4l6.8 3.2"/></svg>
+        <span id="connectBtnLabel">Collega dispositivi</span>
+      </button>
       <button type="button" id="openProjectorBtn" class="icon-btn wide-btn" title="Apri una seconda finestra per il proiettore">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM12 16v3m-4 2h8M9 9.5 15 12l-6 2.5z"/></svg>
         <span>Apri proiettore</span>
@@ -161,11 +165,15 @@
           <input id="verifyInput" type="number" min="1" max="90" inputmode="numeric" placeholder="1–90" aria-label="Numero da verificare">
           <button type="button" id="verifyBtn" class="ghost-btn">Verifica</button>
         </div>
+        <div class="verify-row verify-card-row">
+          <input id="verifyCardInput" type="text" inputmode="numeric" placeholder="Numeri della cartella, es. 4 17 28 41…" aria-label="Numeri della cartella da verificare">
+          <button type="button" id="verifyCardBtn" class="ghost-btn">Cartella</button>
+        </div>
         <p id="verifyResult" class="verify-result" role="status"></p>
       </div>
 
       <button type="button" id="resetBtn" class="reset-btn">Nuova partita</button>
-      <p class="sync-note">Estrazione e proiettore si sincronizzano tra finestre dello stesso browser. La partita resta salvata anche se ricarichi la pagina.</p>
+      <p class="sync-note">Con il codice partita colleghi estrazione, controllo e proiettore su dispositivi diversi. La partita resta salvata anche se ricarichi la pagina.</p>
     </aside>
 
     <section class="panel board-panel" aria-labelledby="boardTitle">
@@ -213,9 +221,56 @@
     </div>
   </div>
 
+
+  <div id="connectModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="connectTitle">
+    <div class="modal-card connect-card">
+      <h2 id="connectTitle">Collega i dispositivi</h2>
+      <p class="connect-intro">Un dispositivo estrae, uno controlla i numeri e uno fa da proiettore: tutti sincronizzati con lo stesso codice partita. Serve una connessione a internet su tutti i dispositivi.</p>
+
+      <div id="connectSetup">
+        <div class="connect-option">
+          <h3>1 · Questo dispositivo estrae</h3>
+          <p>Crea la partita e ottieni il codice da dare agli altri due dispositivi.</p>
+          <button type="button" id="createRoomBtn" class="draw-btn connect-main-btn">Crea codice partita</button>
+        </div>
+        <div class="connect-divider" aria-hidden="true"><span>oppure</span></div>
+        <div class="connect-option">
+          <h3>2 · Entra in una partita</h3>
+          <p>Inserisci il codice creato dal dispositivo che estrae e scegli il ruolo di questo dispositivo.</p>
+          <div class="join-row">
+            <input id="joinCodeInput" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODICE" aria-label="Codice partita">
+            <select id="joinRoleSelect" aria-label="Ruolo di questo dispositivo">
+              <option value="projector">Proiettore</option>
+              <option value="checker">Controllo numeri</option>
+            </select>
+            <button type="button" id="joinRoomBtn" class="ghost-btn">Entra</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="connectStatus" hidden>
+        <p class="room-code-label">Codice partita</p>
+        <p id="roomCode" class="room-code">------</p>
+        <p id="roomRole" class="room-role"></p>
+        <div id="presenceList" class="presence-list" aria-label="Dispositivi collegati"></div>
+        <div id="shareLinks" class="share-links">
+          <button type="button" id="copyProjectorLinkBtn" class="ghost-btn">Copia link proiettore</button>
+          <button type="button" id="copyCheckerLinkBtn" class="ghost-btn">Copia link controllo</button>
+        </div>
+        <p class="connect-hint">Sugli altri dispositivi apri il link oppure entra con il codice. Se un dispositivo si scollega, si ricollega da solo appena torna la connessione.</p>
+        <button type="button" id="disconnectBtn" class="danger-btn">Scollega questo dispositivo</button>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="closeConnectBtn" class="ghost-btn">Chiudi</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast" role="status" hidden></div>
   <p id="liveRegion" class="sr-only" aria-live="polite"></p>
 
-  <script src="script.js?v=20261222"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+  <script src="script.js?v=20261230"></script>
 </body>
 </html>

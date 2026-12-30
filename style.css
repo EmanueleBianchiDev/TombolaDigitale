@@ -954,3 +954,68 @@ body[data-mode="projector"] .side-panel { display: none; }
   .prize-grid button { padding: 9px 5px; }
   .prize-grid .prize-tombola { padding: 11px; font-size: 20px; }
 }
+
+/* ---------- Codice partita / dispositivi collegati ---------- */
+#connectBtn.is-connected {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.connect-card { width: min(560px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; }
+.connect-intro { margin: 10px 0 20px; }
+.connect-option h3 { margin: 0 0 6px; font-size: 18px; }
+.connect-option p { margin: 0 0 12px; }
+.connect-main-btn { margin-top: 4px; padding: 14px 18px; font-size: 18px; }
+.connect-divider {
+  display: flex; align-items: center; gap: 12px;
+  margin: 22px 0; color: var(--muted); font-size: 13px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .12em;
+}
+.connect-divider::before, .connect-divider::after {
+  content: ""; flex: 1; height: 1px; background: var(--border);
+}
+.join-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.join-row input, .join-row select {
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: rgba(127,127,127,.10);
+  color: var(--text);
+  font: inherit; font-weight: 700;
+}
+.join-row input {
+  width: 132px; text-align: center;
+  font-size: 20px; letter-spacing: .22em; text-transform: uppercase;
+}
+.join-row select { flex: 1; min-width: 170px; }
+.room-code-label {
+  margin: 0; text-align: center; color: var(--muted);
+  font-size: 12px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase;
+}
+.room-code {
+  margin: 2px 0 0; text-align: center;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: clamp(44px, 10vw, 64px); font-weight: 900;
+  letter-spacing: .18em; color: var(--gold); line-height: 1.1;
+}
+.room-role { margin: 4px 0 16px; text-align: center; font-weight: 700; }
+.presence-list { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.presence-pill {
+  padding: 7px 13px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--muted);
+  font-size: 14px; font-weight: 700;
+}
+.presence-pill.is-on { color: var(--green); border-color: color-mix(in srgb, var(--green) 55%, transparent); }
+.share-links { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 18px; }
+.connect-hint { margin: 16px 0; font-size: 14px; }
+#disconnectBtn { width: 100%; padding: 12px 16px; }
+.verify-card-row { margin-top: 8px; }
+.verify-card-row input { flex: 1; width: auto; min-width: 0; }
+body[data-role="checker"] .music-block,
+body[data-role="checker"] #resetBtn,
+body[data-role="checker"] .sync-note,
+body[data-role="checker"] #openProjectorBtn,
+body[data-role="projector"] #openProjectorBtn { display: none; }
+@media (max-width: 560px) {
+  #connectBtnLabel { display: none; }
+  .join-row input { width: 100%; }
+}

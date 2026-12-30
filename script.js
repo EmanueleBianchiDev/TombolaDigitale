@@ -2,8 +2,9 @@
 
 /* Tombola Digitale
    Modalità: tutto in uno, estrazione e proiettore.
-   Estrazione e proiettore si sincronizzano tra finestre dello stesso
-   browser tramite BroadcastChannel (con localStorage come riserva). */
+   Con il codice partita, estrazione, controllo e proiettore si
+   sincronizzano tra dispositivi diversi (WebRTC tramite PeerJS);
+   tra finestre dello stesso browser resta BroadcastChannel. */
 
 const STORAGE_KEY = "tombola-digitale-v2";
 const CHANNEL_NAME = "tombola_channel";
@@ -67,11 +68,31 @@ const els = {
   themeBtn: $("themeBtn"),
   fullscreenBtn: $("fullscreenBtn"),
   openProjectorBtn: $("openProjectorBtn"),
+  verifyCardInput: $("verifyCardInput"),
+  verifyCardBtn: $("verifyCardBtn"),
+  connectBtn: $("connectBtn"),
+  connectBtnLabel: $("connectBtnLabel"),
+  connectModal: $("connectModal"),
+  connectSetup: $("connectSetup"),
+  connectStatus: $("connectStatus"),
+  createRoomBtn: $("createRoomBtn"),
+  joinCodeInput: $("joinCodeInput"),
+  joinRoleSelect: $("joinRoleSelect"),
+  joinRoomBtn: $("joinRoomBtn"),
+  roomCode: $("roomCode"),
+  roomRole: $("roomRole"),
+  presenceList: $("presenceList"),
+  shareLinks: $("shareLinks"),
+  copyProjectorLinkBtn: $("copyProjectorLinkBtn"),
+  copyCheckerLinkBtn: $("copyCheckerLinkBtn"),
+  disconnectBtn: $("disconnectBtn"),
+  closeConnectBtn: $("closeConnectBtn"),
 };
 
 const defaults = { drawn: [], won: {}, theme: "natale", voice: false, playlistId: PLAYLISTS.festa.id, playlistKey: "festa" };
 let state = loadState();
 let mode = "solo";
+let netRole = null; // aggiornato dal blocco codice partita
 let rolling = false;
 let autoTimer = null;
 let toastTimer = null;
@@ -122,6 +143,7 @@ let channel = null;
 try { channel = new BroadcastChannel(CHANNEL_NAME); } catch (_) { channel = null; }
 
 function broadcast(type, extra = {}) {
+  if (typeof netBroadcast === "function") netBroadcast(type, extra);
   if (!channel) return;
   try {
     channel.postMessage({
@@ -248,9 +270,10 @@ function render() {
   });
 
   const finished = drawn.length === 90;
-  els.drawBtn.disabled = rolling || finished;
+  els.drawBtn.disabled = rolling || finished || (netRole && netRole !== "host");
   els.drawBtn.querySelector("span").textContent = finished ? "Numeri terminati" : "Estrai numero";
-  els.undoBtn.disabled = rolling || !drawn.length;
+  els.undoBtn.disabled = rolling || !drawn.length || (netRole && netRole !== "host");
+  els.autoBtn.disabled = Boolean(netRole && netRole !== "host");
 
   const wonPrizes = Object.keys(state.won).filter((p) => state.won[p]);
   els.boardStatus.textContent = !drawn.length
@@ -262,6 +285,10 @@ function render() {
 
 /* ---------- Estrazione ---------- */
 function drawNumber() {
+  if (netRole && netRole !== "host") {
+    showToast("Estrae solo il dispositivo che ha creato la partita");
+    return;
+  }
   if (rolling) return;
   const remaining = remainingNumbers();
   if (!remaining.length) {
@@ -304,6 +331,10 @@ function drawNumber() {
 }
 
 function undoLast() {
+  if (netRole && netRole !== "host") {
+    showToast("Può annullare solo il dispositivo che estrae");
+    return;
+  }
   if (rolling || !state.drawn.length) return;
   const removed = state.drawn.pop();
   saveState();
@@ -331,6 +362,16 @@ function stopAuto() {
 
 /* ---------- Premi e annunci ---------- */
 function announcePrize(prize) {
+  if (netRole === "checker") {
+    if (net.hostConn && net.hostConn.open) {
+      net.hostConn.send({ kind: "intent", action: "announce", prize });
+      showToast("Annuncio inviato al dispositivo che estrae");
+    } else {
+      showToast("Non sei collegato: ricontrolla la connessione");
+    }
+    return;
+  }
+  if (netRole === "projector") return;
   if (state.won[prize]) {
     delete state.won[prize];
     saveState();
@@ -396,8 +437,37 @@ function verifyNumber() {
   }
 }
 
+
+function verifyCard() {
+  const numbers = [...new Set((els.verifyCardInput.value.match(/\d+/g) || []).map(Number))];
+  window.clearTimeout(checkedCellTimer);
+  cells.forEach((cell) => cell && cell.classList.remove("is-checked"));
+  if (!numbers.length || numbers.some((n) => n < 1 || n > 90)) {
+    els.verifyResult.textContent = "Scrivi i numeri della cartella, da 1 a 90, separati da spazio o virgola.";
+    els.verifyResult.className = "verify-result is-no";
+    return;
+  }
+  const drawnSet = new Set(state.drawn);
+  const missing = numbers.filter((n) => !drawnSet.has(n));
+  numbers.forEach((n) => cells[n] && cells[n].classList.add("is-checked"));
+  checkedCellTimer = window.setTimeout(
+    () => cells.forEach((cell) => cell && cell.classList.remove("is-checked")), 4000);
+  if (!missing.length) {
+    els.verifyResult.textContent = `Cartella completa: tutti i ${numbers.length} numeri sono usciti.`;
+    els.verifyResult.className = "verify-result is-yes";
+  } else {
+    els.verifyResult.textContent =
+      `Usciti ${numbers.length - missing.length} su ${numbers.length}. Mancano: ${missing.join(", ")}.`;
+    els.verifyResult.className = "verify-result is-no";
+  }
+}
+
 /* ---------- Reset ---------- */
 function resetGame() {
+  if (netRole && netRole !== "host") {
+    showToast("La nuova partita la avvia il dispositivo che estrae");
+    return;
+  }
   state.drawn = [];
   state.won = {};
   stopAuto();
@@ -414,6 +484,8 @@ function resetGame() {
 
 /* ---------- Modalità, tema e preferenze ---------- */
 function setMode(nextMode) {
+  if (netRole === "projector") nextMode = "projector";
+  if (netRole === "checker") nextMode = "solo";
   mode = ["solo", "controller", "projector"].includes(nextMode) ? nextMode : "solo";
   document.body.dataset.mode = mode;
   document.querySelectorAll("[data-mode-btn]").forEach((btn) => {
@@ -570,6 +642,291 @@ function animateConfetti() {
   }
 }
 
+
+/* ---------- Codice partita: sincronizzazione tra dispositivi ----------
+   Il dispositivo che estrae crea la partita e fa da centro: proiettore e
+   controllo si collegano a lui con il codice (connessione diretta WebRTC
+   tramite PeerJS). Ogni cambiamento viene inviato a tutti; il controllo
+   può chiedere l'annuncio di un premio, che l'estrazione applica e
+   ridistribuisce. Serve internet su tutti i dispositivi. */
+const ROOM_KEY = "tombola-room-v1";
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const ROLE_LABELS = { host: "Estrazione", checker: "Controllo numeri", projector: "Proiettore" };
+const net = {
+  role: null, code: null, peer: null, conns: new Map(), hostConn: null,
+  presence: [], manualClose: false, retryTimer: null, retries: 0,
+};
+
+function peerIdForCode(code) {
+  return `tombola-digitale-emanuele-${code.toLowerCase()}`;
+}
+
+function makeRoomCode() {
+  let code = "";
+  const values = new Uint32Array(6);
+  (window.crypto || {}).getRandomValues
+    ? window.crypto.getRandomValues(values)
+    : values.forEach((_, i) => { values[i] = Math.floor(Math.random() * 4294967296); });
+  values.forEach((v) => { code += CODE_ALPHABET[v % CODE_ALPHABET.length]; });
+  return code;
+}
+
+function saveRoomSession() {
+  try {
+    if (net.role && net.code) sessionStorage.setItem(ROOM_KEY, JSON.stringify({ code: net.code, role: net.role }));
+    else sessionStorage.removeItem(ROOM_KEY);
+  } catch (_) { /* sessionStorage non disponibile */ }
+}
+
+function roomLink(role) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("mode");
+  url.searchParams.set("codice", net.code);
+  url.searchParams.set("ruolo", role === "projector" ? "proiettore" : "controllo");
+  return url.toString();
+}
+
+function presenceRoles() {
+  if (net.role === "host") {
+    return ["host", ...[...net.conns.values()].map((entry) => entry.role)];
+  }
+  return net.presence;
+}
+
+function updateConnectUI() {
+  const connected = Boolean(net.role && net.code);
+  document.body.dataset.role = net.role || "";
+  netRole = net.role;
+  els.connectSetup.hidden = connected;
+  els.connectStatus.hidden = !connected;
+  els.connectBtnLabel.textContent = connected ? `Codice ${net.code}` : "Collega dispositivi";
+  els.connectBtn.classList.toggle("is-connected", connected);
+  if (!connected) return;
+  els.roomCode.textContent = net.code;
+  els.roomRole.textContent = `Questo dispositivo: ${ROLE_LABELS[net.role]}`;
+  els.shareLinks.hidden = net.role !== "host";
+  const roles = presenceRoles();
+  els.presenceList.innerHTML = "";
+  ["host", "checker", "projector"].forEach((role) => {
+    const count = roles.filter((r) => r === role).length;
+    const pill = document.createElement("span");
+    pill.className = `presence-pill${count ? " is-on" : ""}`;
+    pill.textContent = `${count ? "●" : "○"} ${ROLE_LABELS[role]}${count > 1 ? ` ×${count}` : ""}${count ? "" : " in attesa"}`;
+    els.presenceList.appendChild(pill);
+  });
+}
+
+function sendPresence() {
+  if (net.role !== "host") return;
+  const presence = presenceRoles();
+  net.conns.forEach(({ conn }) => {
+    if (conn.open) conn.send({ kind: "presence", presence });
+  });
+  updateConnectUI();
+}
+
+function netBroadcast(type, extra = {}) {
+  if (net.role !== "host") return;
+  const message = {
+    kind: "state", type, drawn: [...state.drawn], won: { ...state.won },
+    presence: presenceRoles(), ...extra,
+  };
+  net.conns.forEach(({ conn }) => { if (conn.open) conn.send(message); });
+}
+
+function destroyPeer() {
+  window.clearTimeout(net.retryTimer);
+  if (net.peer) {
+    try { net.peer.destroy(); } catch (_) { /* già chiuso */ }
+  }
+  net.peer = null;
+  net.conns.clear();
+  net.hostConn = null;
+}
+
+function disconnectRoom(showMessage = true) {
+  net.manualClose = true;
+  destroyPeer();
+  net.role = null;
+  net.code = null;
+  net.presence = [];
+  net.retries = 0;
+  saveRoomSession();
+  updateConnectUI();
+  render();
+  if (showMessage) showToast("Dispositivo scollegato dalla partita");
+}
+
+function peerUnavailable() {
+  showToast("Collegamento non disponibile: controlla la connessione a internet e riprova");
+}
+
+function createRoom(code = makeRoomCode(), restoring = false) {
+  if (typeof window.Peer !== "function") { peerUnavailable(); return; }
+  destroyPeer();
+  net.manualClose = false;
+  net.code = code;
+  const peer = new window.Peer(peerIdForCode(code), { debug: 0 });
+  net.peer = peer;
+
+  peer.on("open", () => {
+    net.role = "host";
+    net.retries = 0;
+    saveRoomSession();
+    setMode("controller");
+    updateConnectUI();
+    render();
+    showToast(`Partita creata: codice ${code}. Collegali gli altri dispositivi`);
+  });
+
+  peer.on("connection", (conn) => {
+    const role = ["projector", "checker"].includes(conn.metadata && conn.metadata.role)
+      ? conn.metadata.role : "projector";
+    net.conns.set(conn.peer, { conn, role });
+    conn.on("open", () => {
+      conn.send({
+        kind: "state", type: "sync", drawn: [...state.drawn],
+        won: { ...state.won }, presence: presenceRoles(),
+      });
+      sendPresence();
+      showToast(`${ROLE_LABELS[role]} collegato`);
+    });
+    conn.on("data", (data) => {
+      if (!data || data.kind !== "intent") return;
+      if (data.action === "announce" &&
+          ["AMBO", "TERNA", "QUATERNA", "CINQUINA", "TOMBOLA"].includes(data.prize)) {
+        announcePrize(data.prize);
+      }
+    });
+    const drop = () => {
+      if (net.conns.delete(conn.peer)) {
+        sendPresence();
+        showToast(`${ROLE_LABELS[role]} scollegato`);
+      }
+    };
+    conn.on("close", drop);
+    conn.on("error", drop);
+  });
+
+  peer.on("disconnected", () => { if (!net.manualClose) peer.reconnect(); });
+  peer.on("error", (error) => {
+    if (net.manualClose) return;
+    if (error.type === "unavailable-id") {
+      if (restoring && net.retries < 5) {
+        net.retries += 1;
+        net.retryTimer = window.setTimeout(() => createRoom(code, true), 3000);
+      } else if (!restoring) {
+        createRoom(makeRoomCode());
+      } else {
+        showToast("Codice già in uso da un altro dispositivo: creane uno nuovo");
+        disconnectRoom(false);
+      }
+      return;
+    }
+    if (error.type === "network" || error.type === "server-error" || error.type === "socket-error") {
+      peerUnavailable();
+    }
+  });
+}
+
+function joinRoom(code, role) {
+  if (typeof window.Peer !== "function") { peerUnavailable(); return; }
+  destroyPeer();
+  net.manualClose = false;
+  net.code = code;
+  const peer = new window.Peer({ debug: 0 });
+  net.peer = peer;
+
+  peer.on("open", () => {
+    const conn = peer.connect(peerIdForCode(code), {
+      reliable: true, metadata: { role },
+    });
+    net.hostConn = conn;
+
+    conn.on("open", () => {
+      net.role = role;
+      net.retries = 0;
+      saveRoomSession();
+      setMode(role === "projector" ? "projector" : "solo");
+      updateConnectUI();
+      render();
+      showToast(`Collegato alla partita ${code} come ${ROLE_LABELS[role].toLowerCase()}`);
+      els.connectModal.hidden = true;
+    });
+
+    conn.on("data", (data) => {
+      if (!data) return;
+      if (data.kind === "presence") {
+        net.presence = Array.isArray(data.presence) ? data.presence : [];
+        updateConnectUI();
+        return;
+      }
+      if (data.kind === "state") {
+        net.presence = Array.isArray(data.presence) ? data.presence : net.presence;
+        applyRemote(data.drawn, data.won, data.type, data);
+        updateConnectUI();
+      }
+    });
+
+    const retry = () => {
+      if (net.manualClose || net.role !== role) return;
+      showToast("Connessione persa: provo a ricollegarmi…");
+      net.retryTimer = window.setTimeout(() => joinRoom(code, role), 2500);
+    };
+    conn.on("close", retry);
+    conn.on("error", retry);
+  });
+
+  peer.on("disconnected", () => { if (!net.manualClose) peer.reconnect(); });
+  peer.on("error", (error) => {
+    if (net.manualClose) return;
+    if (error.type === "peer-unavailable") {
+      if (net.retries < 4) {
+        net.retries += 1;
+        net.retryTimer = window.setTimeout(() => joinRoom(code, role), 2500);
+      } else {
+        showToast("Partita non trovata: controlla il codice e che il dispositivo che estrae sia collegato");
+        disconnectRoom(false);
+        els.connectModal.hidden = false;
+      }
+      return;
+    }
+    if (error.type === "network" || error.type === "server-error" || error.type === "socket-error") {
+      peerUnavailable();
+    }
+  });
+}
+
+async function copyText(text, message) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(message);
+  } catch (_) {
+    window.prompt("Copia questo link:", text);
+  }
+}
+
+function initRoomFromUrlOrSession() {
+  const params = new URLSearchParams(window.location.search);
+  const urlCode = (params.get("codice") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const urlRole = { proiettore: "projector", controllo: "checker" }[params.get("ruolo")];
+  if (urlCode.length === 6 && urlRole) {
+    els.joinCodeInput.value = urlCode;
+    els.joinRoleSelect.value = urlRole;
+    joinRoom(urlCode, urlRole);
+    return;
+  }
+  if (urlCode) els.joinCodeInput.value = urlCode;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(ROOM_KEY) || "null");
+    if (saved && /^[A-Z0-9]{6}$/.test(saved.code || "")) {
+      if (saved.role === "host") createRoom(saved.code, true);
+      else if (["projector", "checker"].includes(saved.role)) joinRoom(saved.code, saved.role);
+    }
+  } catch (_) { /* nessuna sessione salvata */ }
+}
+
+
 /* ---------- Eventi ---------- */
 els.drawBtn.addEventListener("click", drawNumber);
 els.undoBtn.addEventListener("click", undoLast);
@@ -580,6 +937,39 @@ els.prizeGrid.addEventListener("click", (event) => {
   if (btn) announcePrize(btn.dataset.prize);
 });
 els.verifyBtn.addEventListener("click", verifyNumber);
+els.verifyCardBtn.addEventListener("click", verifyCard);
+els.verifyCardInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") verifyCard();
+});
+els.connectBtn.addEventListener("click", () => {
+  updateConnectUI();
+  els.connectModal.hidden = false;
+});
+els.closeConnectBtn.addEventListener("click", () => { els.connectModal.hidden = true; });
+els.connectModal.addEventListener("click", (event) => {
+  if (event.target === els.connectModal) els.connectModal.hidden = true;
+});
+els.createRoomBtn.addEventListener("click", () => createRoom());
+els.joinRoomBtn.addEventListener("click", () => {
+  const code = els.joinCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code.length !== 6) {
+    showToast("Il codice partita ha 6 caratteri: ricontrollalo");
+    els.joinCodeInput.focus();
+    return;
+  }
+  joinRoom(code, els.joinRoleSelect.value);
+});
+els.joinCodeInput.addEventListener("input", () => {
+  els.joinCodeInput.value = els.joinCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+});
+els.joinCodeInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") els.joinRoomBtn.click();
+});
+els.copyProjectorLinkBtn.addEventListener("click", () =>
+  copyText(roomLink("projector"), "Link proiettore copiato: aprilo sul dispositivo da proiettare"));
+els.copyCheckerLinkBtn.addEventListener("click", () =>
+  copyText(roomLink("checker"), "Link controllo copiato: aprilo sul dispositivo di chi controlla"));
+els.disconnectBtn.addEventListener("click", () => disconnectRoom());
 els.verifyInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") verifyNumber();
 });
@@ -666,6 +1056,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     hideAnnouncement();
     els.confirmModal.hidden = true;
+    els.connectModal.hidden = true;
     return;
   }
   if (event.code === "Space" && (target === document.body || target === els.drawBtn)) {
@@ -688,3 +1079,5 @@ setMode(requestedMode || "solo");
 resizeSnow();
 animateSnow();
 render();
+updateConnectUI();
+initRoomFromUrlOrSession();
