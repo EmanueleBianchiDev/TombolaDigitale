@@ -34,6 +34,7 @@ Chi estrae comanda la partita (numeri, annulla, estrazione automatica, premi, nu
 - Codice partita per sincronizzare estrazione, controllo e proiettore su tre dispositivi diversi
 - Partita salvata nel browser: ricaricando la pagina non si perde nulla
 - Playlist di Natale Spotify integrata (Festa, Classici o Jazz), con possibilità di collegare una propria playlist incollando il suo link Spotify
+- Canzoni intere con Spotify Premium: accesso con il proprio account (OAuth) e lettore integrato con play/pausa, brano precedente e successivo; serve il Client ID di una propria app Spotify gratuita (configurazione una tantum nel pannello musica)
 - Annuncio vocale dei numeri in italiano (attivabile)
 - Tre temi: Natale, Notte e Classica
 - Neve animata, design responsive e scorciatoie da tastiera:

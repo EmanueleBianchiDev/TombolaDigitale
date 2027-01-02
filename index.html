@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700;9..144,900&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261230">
+  <link rel="stylesheet" href="style.css?v=20270102">
 </head>
 <body data-mode="solo" data-theme="natale">
   <canvas id="snow" aria-hidden="true"></canvas>
@@ -136,6 +136,27 @@
           allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
           loading="lazy"></iframe>
         <p id="playlistDescription" class="playlist-description">Canzoni di Natale di Spotify: Mariah Carey, Wham!, Michael Bublé, Il Volo e le hit delle feste. Premi play e lascia suonare durante la partita.</p>
+        <div class="spotify-account">
+          <p id="spotifyStatus" class="spotify-status">Per le canzoni intere accedi con Spotify Premium.</p>
+          <button type="button" id="spotifyLoginBtn" class="ghost-btn">Accedi con Spotify</button>
+          <button type="button" id="spotifyLogoutBtn" class="ghost-btn" hidden>Esci</button>
+        </div>
+        <div id="spotifyPlayer" class="spotify-player" hidden>
+          <p id="spotifyTrack" class="spotify-track">Premi play per far partire la playlist</p>
+          <div class="spotify-controls">
+            <button type="button" id="spotifyPrevBtn" class="ghost-btn" aria-label="Brano precedente">⏮</button>
+            <button type="button" id="spotifyPlayBtn" class="spotify-play-btn">▶ Play</button>
+            <button type="button" id="spotifyNextBtn" class="ghost-btn" aria-label="Brano successivo">⏭</button>
+          </div>
+        </div>
+        <details id="spotifySetup" class="spotify-setup">
+          <summary>Configurazione Spotify (una tantum)</summary>
+          <p>Incolla il Client ID della tua app Spotify. Lo trovi su developer.spotify.com/dashboard, nell'app “Tombola Digitale”.</p>
+          <div class="custom-playlist-row">
+            <input id="spotifyClientIdInput" type="text" placeholder="Client ID Spotify" aria-label="Client ID Spotify" autocomplete="off" spellcheck="false">
+            <button type="button" id="spotifySaveClientBtn" class="ghost-btn">Salva</button>
+          </div>
+        </details>
         <div class="custom-playlist-row">
           <input id="customPlaylistInput" type="text" placeholder="Oppure incolla il link di una tua playlist Spotify" aria-label="Link di una playlist Spotify personalizzata">
           <button type="button" id="connectPlaylistBtn" class="ghost-btn">Collega</button>
@@ -270,7 +291,8 @@
   <div id="toast" class="toast" role="status" hidden></div>
   <p id="liveRegion" class="sr-only" aria-live="polite"></p>
 
+  <script src="https://sdk.scdn.co/spotify-player.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
-  <script src="script.js?v=20261230"></script>
+  <script src="script.js?v=20270102"></script>
 </body>
 </html>
